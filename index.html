@@ -89,6 +89,123 @@ function b64bytes(b64){const raw=atob(b64),a=new Uint8Array(raw.length);for(let 
 async function generateRefundPdf(){const d=refundData();if(!d.total)return;const btn=$('downloadRefund'),old=btn.textContent;btn.disabled=true;btn.textContent='Generating fully editable PDF...';try{const {PDFDocument,rgb,StandardFonts}=PDFLib,pdf=await PDFDocument.load(b64bytes(MR70_BLANK_B64)),font=await pdf.embedFont(StandardFonts.Helvetica),form=pdf.getForm(),pages=pdf.getPages(),litres=n=>(Math.round(n*100)/100).toFixed(2);for(const f of MR70_FIELD_SCHEMA){const page=pages[f.p];if(f.t==='tx'){const field=form.createTextField(f.n);if(f.m&&!['Excise refund customer number','Commercial activity'].includes(f.n))field.enableMultiline();field.addToPage(page,{x:f.x,y:f.y,width:f.w,height:f.h,borderWidth:0,textColor:rgb(0,0,0),font});if(['Excise refund customer number','Commercial activity'].includes(f.n))field.setFontSize(10);field.updateAppearances(font)}else{const field=form.createCheckBox(f.n);field.addToPage(page,{x:f.x,y:f.y,width:f.w,height:f.h,borderWidth:0})}}const setText=(name,value)=>{try{const f=form.getTextField(name);f.setText(String(value));f.updateAppearances(font)}catch(e){console.warn('MR70 field not found',name)}};const check=name=>{try{form.getCheckBox(name).check()}catch(e){console.warn('MR70 checkbox not found',name)}};const qCheck={1:'Quarter ending 31 March',2:'Quarter ending 30 June',3:'Quarter ending 30 September',4:'Quarter ending 31 December'}[d.quarter],qYear={1:'Year',2:'Year 2',3:'Year 3',4:'Year 4'}[d.quarter];check('Petrol');check(qCheck);setText(qYear,d.year);setText('Excise refund customer number','313095');setText('Commercial activity','Harbour patrols');const vesselFields=[['Name of vessel','Maritime safety no','LitresGJ used_4'],['Name of vessel_2','Maritime safety no_2','LitresGJ used_8'],['undefined_110','undefined_111','undefined_113'],['undefined_114','page 2','undefined_116']];const entries=d.vessels;entries.slice(0,vesselFields.length).forEach((v,i)=>{setText(vesselFields[i][0],v.v);if(MARITIME_SAFETY_NO[v.v])setText(vesselFields[i][1],MARITIME_SAFETY_NO[v.v]);setText(vesselFields[i][2],litres(v.litres))});if(entries.length>vesselFields.length){const overflow=entries.slice(vesselFields.length),page=pdf.addPage([595.22,842]),left=36,top=760,rowH=28,widths=[180,120,105,110],headers=['Name of vessel','Maritime safety no.','Expiry date','Litres/GJ used'],tableW=widths.reduce((a,b)=>a+b,0);page.drawText('MR70 - Vessel details continuation',{x:left,y:800,size:14,font,color:rgb(0,0,0)});page.drawText(`Claim period: ${d.year} Q${d.quarter}`,{x:left,y:780,size:10,font,color:rgb(0,0,0)});let x=left;headers.forEach((h,i)=>{page.drawRectangle({x,y:top,width:widths[i],height:rowH,borderWidth:1,borderColor:rgb(0,0,0),color:rgb(.9,.94,.95)});page.drawText(h,{x:x+5,y:top+9,size:8,font,color:rgb(0,0,0)});x+=widths[i]});overflow.forEach((v,i)=>{const y=top-rowH*(i+1);x=left;widths.forEach(w=>{page.drawRectangle({x,y,width:w,height:rowH,borderWidth:1,borderColor:rgb(0,0,0)});x+=w});const names=[`Overflow vessel ${i+1} name`,`Overflow vessel ${i+1} safety`,`Overflow vessel ${i+1} expiry`,`Overflow vessel ${i+1} litres`],vals=[v.v,MARITIME_SAFETY_NO[v.v]||'','',litres(v.litres)];x=left;names.forEach((name,j)=>{const field=form.createTextField(name);field.addToPage(page,{x:x+2,y:y+3,width:widths[j]-4,height:rowH-6,borderWidth:0,textColor:rgb(0,0,0),font});field.setFontSize(9);field.setText(vals[j]);field.updateAppearances(font);x+=widths[j]})});const subY=top-rowH*(overflow.length+1);page.drawRectangle({x:left,y:subY,width:tableW-110,height:rowH,borderWidth:1,borderColor:rgb(0,0,0),color:rgb(.9,.94,.95)});page.drawText('Continuation subtotal',{x:left+5,y:subY+9,size:9,font,color:rgb(0,0,0)});page.drawRectangle({x:left+tableW-110,y:subY,width:110,height:rowH,borderWidth:1,borderColor:rgb(0,0,0)});const sf=form.createTextField('Overflow vessel subtotal');sf.addToPage(page,{x:left+tableW-108,y:subY+3,width:106,height:rowH-6,borderWidth:0,textColor:rgb(0,0,0),font});sf.setFontSize(9);sf.setText(litres(overflow.reduce((a,x)=>a+x.litres,0)));sf.updateAppearances(font)}setText('Total 5',litres(d.total));setText('Total purchases',litres(d.total));setText('Total A',litres(d.total));setText('TOTAL D',litres(d.total));if(entries.length>1)setText('Subtotal 5',litres(entries.slice(1).reduce((a,x)=>a+x.litres,0)));form.updateFieldAppearances(font);const bytes=await pdf.save(),blob=new Blob([bytes],{type:'application/pdf'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`NZTA_MR70_FULLY_EDITABLE_${d.year}_Q${d.quarter}.pdf`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}catch(e){alert('Could not generate fully editable refund PDF: '+e.message)}finally{btn.disabled=false;btn.textContent=old}}
 $('openRefund').onclick=()=>{populateRefundYears();$('refundModal').classList.remove('hidden')};$('refundYear').onchange=updateRefundSummary;$('refundQuarter').onchange=updateRefundSummary;$('downloadRefund').onclick=generateRefundPdf;
 
-let appStarted=false;function startApp(){if(appStarted)return;appStarted=true;renderQueue();load()}function unlockDashboard(){const code=$('accessCode').value;if(code==='fuel'){sessionStorage.setItem('hmFuelAccess','granted');$('accessGate').classList.add('hidden');$('accessError').textContent='';startApp()}else{$('accessError').textContent='Incorrect access code.';$('accessCode').value='';$('accessCode').focus()}}$('accessSubmit').onclick=unlockDashboard;$('accessCode').addEventListener('keydown',e=>{if(e.key==='Enter')unlockDashboard()});if(sessionStorage.getItem('hmFuelAccess')==='granted'){$('accessGate').classList.add('hidden');startApp()}else{setTimeout(()=>$('accessCode').focus(),0)};
+// Access-code verification through the shared Supabase Edge Function.
+// The actual access code is not stored in this HTML file.
+const ACCESS_FUNCTION_URL='https://hjrcnsuzrztaiwnttxnr.supabase.co/functions/v1/verify-access';
+const ACCESS_APP_NAME='vessel_fuel';
+const ACCESS_SESSION_KEY='vesselFuelAccessSession';
+const ACCESS_SESSION_DURATION_MS=8*60*60*1000;
+
+let appStarted=false;
+function startApp(){
+  if(appStarted)return;
+  appStarted=true;
+  renderQueue();
+  load();
+}
+
+function saveAccessSession(){
+  sessionStorage.setItem(ACCESS_SESSION_KEY,JSON.stringify({
+    granted:true,
+    expiresAt:Date.now()+ACCESS_SESSION_DURATION_MS
+  }));
+}
+
+function hasValidAccessSession(){
+  try{
+    const stored=sessionStorage.getItem(ACCESS_SESSION_KEY);
+    if(!stored)return false;
+    const session=JSON.parse(stored);
+    if(session.granted!==true||typeof session.expiresAt!=='number'||Date.now()>=session.expiresAt){
+      sessionStorage.removeItem(ACCESS_SESSION_KEY);
+      return false;
+    }
+    return true;
+  }catch(error){
+    sessionStorage.removeItem(ACCESS_SESSION_KEY);
+    return false;
+  }
+}
+
+async function verifyAccessCode(code){
+  const controller=new AbortController();
+  const timeoutId=setTimeout(()=>controller.abort(),10000);
+  try{
+    const response=await fetch(ACCESS_FUNCTION_URL,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({app:ACCESS_APP_NAME,code}),
+      signal:controller.signal
+    });
+    let result;
+    try{
+      result=await response.json();
+    }catch(error){
+      throw new Error('The server returned an invalid response.');
+    }
+    return response.ok&&result.valid===true;
+  }finally{
+    clearTimeout(timeoutId);
+  }
+}
+
+async function unlockDashboard(){
+  const input=$('accessCode');
+  const button=$('accessSubmit');
+  const errorBox=$('accessError');
+  const code=(input.value||'').trim();
+
+  if(code.length<8){
+    errorBox.textContent='Please enter a valid access code.';
+    input.focus();
+    return;
+  }
+
+  input.disabled=true;
+  button.disabled=true;
+  button.textContent='Checking...';
+  errorBox.style.color='var(--muted)';
+  errorBox.textContent='Checking access code...';
+
+  try{
+    const valid=await verifyAccessCode(code);
+    if(!valid){
+      errorBox.style.color='var(--red)';
+      errorBox.textContent='Incorrect access code.';
+      input.value='';
+      return;
+    }
+
+    saveAccessSession();
+    input.value='';
+    errorBox.textContent='';
+    $('accessGate').classList.add('hidden');
+    startApp();
+  }catch(error){
+    console.error('Access verification failed:',error);
+    errorBox.style.color='var(--red)';
+    errorBox.textContent=error.name==='AbortError'
+      ?'The request timed out. Please try again.'
+      :'Unable to verify access. Please try again.';
+  }finally{
+    input.disabled=false;
+    button.disabled=false;
+    button.textContent='Open dashboard';
+    if(!$('accessGate').classList.contains('hidden'))input.focus();
+  }
+}
+
+$('accessSubmit').onclick=unlockDashboard;
+$('accessCode').addEventListener('keydown',event=>{
+  if(event.key==='Enter')unlockDashboard();
+});
+
+if(hasValidAccessSession()){
+  $('accessGate').classList.add('hidden');
+  startApp();
+}else{
+  sessionStorage.removeItem(ACCESS_SESSION_KEY);
+  setTimeout(()=>$('accessCode').focus(),0);
+}
 </script>
 </body></html>
